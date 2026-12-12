@@ -88,6 +88,20 @@ jobs:
           rm -rf feeds/smpackage/{base-files,dnsmasq,firewall*,fullconenat,libnftnl,nftables,ppp,opkg,ucl,upx,vsftpd*,miniupnpd-iptables,wireless-regdb} || true
           ./scripts/feeds install -a -f > /dev/null 2>&1
 
+      - name: 默认主题：彻底删掉 bootstrap，只留 argon
+        run: |
+          set -e
+          cd owrt
+          # 1) 先把所有引用 bootstrap 的依赖改指向 argon（含 luci 元包、第三方 luci-app）
+          grep -rl 'luci-theme-bootstrap' feeds/ package/ 2>/dev/null \
+            | xargs -r sed -i 's/luci-theme-bootstrap/luci-theme-argon/g' || true
+          # 2) 物理删除 bootstrap 主题源码，确保不会被任何包拉回来
+          rm -rf feeds/luci/themes/luci-theme-bootstrap
+          echo "==== luci 元包主题依赖 ===="
+          grep -n 'luci-theme' feeds/luci/collections/luci/Makefile || true
+          echo "==== 残留引用检查（应为空）===="
+          grep -rl 'luci-theme-bootstrap' feeds/ package/ 2>/dev/null || echo "无残留"
+
       - name: 生成 .config（armsr/armv8 + 无线组件）
         run: |
           set -e
