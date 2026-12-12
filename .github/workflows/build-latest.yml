@@ -1,0 +1,158 @@
+###########################################################
+# 最新版 OpenWrt 在线编译 —— ImmortalWrt 24.10 / armsr-armv8（64 位）
+#
+# 说明：hi-op 那套源码冻结在 19.07.10，想要新版本只能换基座。
+#       ImmortalWrt 官方有 armsr/armv8 通用目标，产物为 rootfs 镜像，
+#       与盒子「只换 p9 根分区、内核仍用 p6 海思内核」的用法兼容。
+#
+# 产物：out/immortalwrt-armsr-armv8-rootfs-ext4.img.gz
+###########################################################
+name: openwrt-latest-64
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_branch:
+        description: '源码分支（openwrt-24.10 稳定 / master 最新开发版）'
+        required: true
+        default: 'openwrt-24.10'
+        type: choice
+        options:
+          - 'openwrt-24.10'
+          - 'master'
+      rootfs_mb:
+        description: 'rootfs 镜像大小（MB，p9 有 6.7G，默认 1500 足够）'
+        required: false
+        default: '1500'
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 350
+
+    steps:
+      - name: 环境信息
+        run: |
+          echo "CPU: $(nproc) 核"; free -h; df -hT /
+
+      - name: 扩大磁盘空间
+        uses: easimon/maximize-build-space@master
+        with:
+          swap-size-mb: 2048
+          temp-reserve-mb: 100
+          root-reserve-mb: 2048
+          remove-dotnet: 'true'
+          remove-android: 'true'
+          remove-haskell: 'true'
+
+      - name: 检出本仓库（配置与 overlay）
+        uses: actions/checkout@v4
+        with:
+          path: cfg
+
+      - name: 拉取 ImmortalWrt 源码
+        run: |
+          set -e
+          git clone --depth 1 -b ${{ github.event.inputs.source_branch }} \
+            https://github.com/immortalwrt/immortalwrt.git owrt
+          cd owrt
+          echo "==== 源码版本 ===="
+          cat version 2>/dev/null || true
+          cat include/version.mk 2>/dev/null | head -20 || true
+
+      - name: 安装编译依赖（Ubuntu 22.04）
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          sudo -E apt-get update
+          sudo -E apt-get -y install \
+            build-essential clang flex bison g++ gawk gcc-multilib g++-multilib \
+            gettext git libncurses5-dev libncursesw5-dev libssl-dev \
+            python3-setuptools python3-dev rsync swig unzip zlib1g-dev file \
+            wget curl p7zip-full time libelf-dev bc ecj fastjar java-propose-classpath \
+            e2fsprogs
+          sudo timedatectl set-timezone "Asia/Shanghai"
+
+      - name: 拉取 feeds
+        run: |
+          cd owrt
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a > /dev/null 2>&1
+
+      - name: 生成 .config（armsr/armv8 + 无线组件）
+        run: |
+          set -e
+          cd owrt
+          cat > .config <<'EOF'
+          CONFIG_TARGET_armsr=y
+          CONFIG_TARGET_armsr_armv8=y
+          CONFIG_TARGET_armsr_armv8_DEVICE_generic=y
+          CONFIG_TARGET_ROOTFS_EXT4FS=y
+          CONFIG_TARGET_IMAGES_GZIP=y
+          CONFIG_TARGET_KERNEL_PARTSIZE=16
+          CONFIG_TARGET_ROOTFS_PARTSIZE=1500
+          EOF
+          sed -i 's/^          //' .config
+          grep -E '^CONFIG_PACKAGE_' cfg/config/wifi-packages-24.10.conf >> .config
+          make defconfig
+          echo "==== 关键开关 ===="
+          grep -E 'TARGET_armsr|ROOTFS_EXT4|CFG80211|MAC80211|WPAD' .config || true
+          echo "==== 内核版本 ===="
+          grep -E '^CONFIG_LINUX_' .config || true
+
+      - name: 注入 overlay（静态 IP / root 密码 / SSH 放行）
+        run: |
+          set -e
+          cd owrt
+          mkdir -p files
+          cp -r ../cfg/files/* files/
+          find files -type f | sort
+
+      - name: 编译
+        run: |
+          set -e
+          cd owrt
+          make -j$(nproc) || make -j1 V=s
+          echo "==== 产物 ===="
+          ls -lh bin/targets/armsr/armv8/
+
+      - name: 整理产物（缺 ext4 就用 tar 现做一个）
+        run: |
+          set -e
+          cd owrt
+          mkdir -p ../out
+          IMGDIR=bin/targets/armsr/armv8
+          if ls $IMGDIR/*rootfs*ext4*.gz >/dev/null 2>&1; then
+            cp $IMGDIR/*rootfs*ext4*.gz ../out/
+          elif ls $IMGDIR/*ext4*.gz >/dev/null 2>&1; then
+            cp $IMGDIR/*ext4*.gz ../out/
+          else
+            TAR=$(ls $IMGDIR/*rootfs*.tar.gz | head -1)
+            echo "用 $TAR 生成 ext4"
+            dd if=/dev/zero of=../out/rootfs-ext4.img bs=1M count=${{ github.event.inputs.rootfs_mb }}
+            mkfs.ext4 -F -L rootfs ../out/rootfs-ext4.img
+            sudo mkdir -p /mnt/rf
+            sudo mount -o loop ../out/rootfs-ext4.img /mnt/rf
+            sudo tar -xzf $TAR -C /mnt/rf
+            sudo sync
+            sudo umount /mnt/rf
+            gzip -9 ../out/rootfs-ext4.img
+            mv ../out/rootfs-ext4.img.gz ../out/immortalwrt-armsr-armv8-generic-rootfs-ext4.img.gz
+          fi
+          cd ../out && md5sum * > md5sum && ls -lh && cat md5sum
+
+      - name: 发布到 Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest64-${{ github.run_number }}-${{ github.run_attempt }}
+          name: ImmortalWrt ${{ github.event.inputs.source_branch }} armsr64 #${{ github.run_number }}
+          body: |
+            产物：rootfs ext4 镜像（gzip），仅 64 位
+            刷入：gunzip → 改名为 backup-64.gz → 放进 p8 → recoverbackup
+            IP：DHCP 自动获取（主机名 hi3798mv300，MAC 00:11:22:33:44:55）
+            登录：root / password
+          files: |
+            out/*.gz
+            out/md5sum
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
