@@ -103,6 +103,9 @@ jobs:
           EOF
           sed -i 's/^          //' .config
           grep -E '^CONFIG_PACKAGE_' ../cfg/config/wifi-packages-24.10.conf >> .config
+          grep -E '^(CONFIG_PACKAGE_|# CONFIG_PACKAGE_)' ../cfg/config/extra-packages.conf >> .config
+          # 时区
+          echo 'CONFIG_TZ="CST-8"' >> .config
           make defconfig
           echo "==== 关键开关 ===="
           grep -E 'TARGET_armsr|ROOTFS_EXT4|CFG80211|MAC80211|WPAD' .config || true
@@ -115,6 +118,8 @@ jobs:
           cd owrt
           mkdir -p files
           cp -r ../cfg/files/* files/
+          # 保证 uci-defaults 脚本可执行（Windows 提交会丢权限位）
+          chmod -R 0755 files/etc/uci-defaults 2>/dev/null || true
           find files -type f | sort
 
       - name: 编译

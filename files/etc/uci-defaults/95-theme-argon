@@ -1,0 +1,8 @@
+#!/bin/sh
+# 首次启动把 LuCI 主题切成 argon（argon 未装成功时自动跳过）
+[ -d /www/luci-static/argon ] || exit 0
+uci -q get luci.main >/dev/null 2>&1 || uci -q set luci.main=core
+uci -q set luci.main.mediaurlbase='/luci-static/argon'
+uci -q set luci.main.lang='zh_cn'
+uci -q commit luci
+exit 0
