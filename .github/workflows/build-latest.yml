@@ -73,11 +73,20 @@ jobs:
             e2fsprogs
           sudo timedatectl set-timezone "Asia/Shanghai"
 
-      - name: 拉取 feeds
+      - name: 拉取 feeds（与 immortalwrt-Actios 同款源：smpackage + istore）
         run: |
+          set -e
           cd owrt
+          # 第三方软件源：常用插件合集（openclash/passwall/ssr-plus 等）与应用商店
+          grep -q 'smpackage' feeds.conf.default || \
+            echo 'src-git smpackage https://github.com/kenzok8/small-package' >> feeds.conf.default
+          grep -q 'istore' feeds.conf.default || \
+            echo 'src-git store https://github.com/linkease/istore.git;main' >> feeds.conf.default
+          cat feeds.conf.default
           ./scripts/feeds update -a
-          ./scripts/feeds install -a > /dev/null 2>&1
+          # 删掉 smpackage 里与系统冲突的包，避免 defconfig/编译报错（同参考仓库做法）
+          rm -rf feeds/smpackage/{base-files,dnsmasq,firewall*,fullconenat,libnftnl,nftables,ppp,opkg,ucl,upx,vsftpd*,miniupnpd-iptables,wireless-regdb} || true
+          ./scripts/feeds install -a -f > /dev/null 2>&1
 
       - name: 生成 .config（armsr/armv8 + 无线组件）
         run: |
@@ -93,7 +102,7 @@ jobs:
           CONFIG_TARGET_ROOTFS_PARTSIZE=1500
           EOF
           sed -i 's/^          //' .config
-          grep -E '^CONFIG_PACKAGE_' cfg/config/wifi-packages-24.10.conf >> .config
+          grep -E '^CONFIG_PACKAGE_' ../cfg/config/wifi-packages-24.10.conf >> .config
           make defconfig
           echo "==== 关键开关 ===="
           grep -E 'TARGET_armsr|ROOTFS_EXT4|CFG80211|MAC80211|WPAD' .config || true
@@ -150,7 +159,7 @@ jobs:
             产物：rootfs ext4 镜像（gzip），仅 64 位
             刷入：gunzip → 改名为 backup-64.gz → 放进 p8 → recoverbackup
             IP：DHCP 自动获取（主机名 hi3798mv300，MAC 00:11:22:33:44:55）
-            登录：root / password
+            登录：root / 空密码（第二字段为空，SSH 回车即入）
           files: |
             out/*.gz
             out/md5sum
