@@ -7,6 +7,9 @@
 # 编译目录放在 /mnt（GitHub runner 上约 70G），避免根盘 14G 撑爆
 ###########################################################
 name: hisi-kernel-8822bs
+permissions:
+  contents: write
+
 
 on:
   workflow_dispatch:
