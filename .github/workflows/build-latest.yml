@@ -8,6 +8,9 @@
 # 产物：out/immortalwrt-armsr-armv7-rootfs-ext4.img.gz
 ###########################################################
 name: openwrt-latest-64
+permissions:
+  contents: write
+
 
 on:
   workflow_dispatch:
