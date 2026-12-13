@@ -1,11 +1,11 @@
 ###########################################################
-# 最新版 OpenWrt 在线编译 —— ImmortalWrt 24.10 / armsr-armv8（64 位）
+# 最新版 OpenWrt 在线编译 —— ImmortalWrt 24.10 / armsr-armv7（32 位）
 #
 # 说明：hi-op 那套源码冻结在 19.07.10，想要新版本只能换基座。
-#       ImmortalWrt 官方有 armsr/armv8 通用目标，产物为 rootfs 镜像，
+#       ImmortalWrt 官方有 armsr/armv7 通用目标，产物为 rootfs 镜像，
 #       与盒子「只换 p9 根分区、内核仍用 p6 海思内核」的用法兼容。
 #
-# 产物：out/immortalwrt-armsr-armv8-rootfs-ext4.img.gz
+# 产物：out/immortalwrt-armsr-armv7-rootfs-ext4.img.gz
 ###########################################################
 name: openwrt-latest-64
 
@@ -102,14 +102,14 @@ jobs:
           echo "==== 残留引用检查（应为空）===="
           grep -rl 'luci-theme-bootstrap' feeds/ package/ 2>/dev/null || echo "无残留"
 
-      - name: 生成 .config（armsr/armv8 + 无线组件）
+      - name: 生成 .config（armsr/armv7 + 无线组件）
         run: |
           set -e
           cd owrt
           cat > .config <<'EOF'
           CONFIG_TARGET_armsr=y
-          CONFIG_TARGET_armsr_armv8=y
-          CONFIG_TARGET_armsr_armv8_DEVICE_generic=y
+          CONFIG_TARGET_armsr_armv7=y
+          CONFIG_TARGET_armsr_armv7_DEVICE_generic=y
           CONFIG_TARGET_ROOTFS_EXT4FS=y
           CONFIG_TARGET_IMAGES_GZIP=y
           CONFIG_TARGET_KERNEL_PARTSIZE=16
@@ -142,14 +142,14 @@ jobs:
           cd owrt
           make -j$(nproc) || make -j1 V=s
           echo "==== 产物 ===="
-          ls -lh bin/targets/armsr/armv8/
+          ls -lh bin/targets/armsr/armv7/
 
       - name: 整理产物（缺 ext4 就用 tar 现做一个）
         run: |
           set -e
           cd owrt
           mkdir -p ../out
-          IMGDIR=bin/targets/armsr/armv8
+          IMGDIR=bin/targets/armsr/armv7
           if ls $IMGDIR/*rootfs*ext4*.gz >/dev/null 2>&1; then
             cp $IMGDIR/*rootfs*ext4*.gz ../out/
           elif ls $IMGDIR/*ext4*.gz >/dev/null 2>&1; then
@@ -165,7 +165,7 @@ jobs:
             sudo sync
             sudo umount /mnt/rf
             gzip -9 ../out/rootfs-ext4.img
-            mv ../out/rootfs-ext4.img.gz ../out/immortalwrt-armsr-armv8-generic-rootfs-ext4.img.gz
+            mv ../out/rootfs-ext4.img.gz ../out/immortalwrt-armsr-armv7-generic-rootfs-ext4.img.gz
           fi
           cd ../out && md5sum * > md5sum && ls -lh && cat md5sum
 
@@ -175,7 +175,7 @@ jobs:
           tag_name: latest64-${{ github.run_number }}-${{ github.run_attempt }}
           name: ImmortalWrt ${{ github.event.inputs.source_branch }} armsr64 #${{ github.run_number }}
           body: |
-            产物：rootfs ext4 镜像（gzip），仅 64 位
+            产物：rootfs ext4 镜像（gzip），仅 32 位（配合 SDK 32 位内核）
             刷入：gunzip → 改名为 backup-64.gz → 放进 p8 → recoverbackup
             IP：DHCP 自动获取（主机名 hi3798mv300，MAC 00:11:22:33:44:55）
             登录：root / 空密码（第二字段为空，SSH 回车即入）
@@ -184,3 +184,4 @@ jobs:
             out/md5sum
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
