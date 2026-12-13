@@ -126,14 +126,13 @@ jobs:
           source env.sh >/dev/null 2>&1 || true
           make help 2>&1 | head -80 || true
 
-      - name: 编译内核（hiboot）
+      - name: 编译内核（make linux，只编内核不碰引导/rootfs）
         run: |
           set -o pipefail
           cd $BUILD_ROOT/sdk
           source env.sh
-          echo "==== 开始 make hiboot ===="
-          make hiboot -j${{ inputs.jobs }} 2>&1 | tail -250 || \
-          { echo "==== hiboot 失败，退化为 make build ===="; make build -j${{ inputs.jobs }} 2>&1 | tail -300; }
+          echo "==== 开始 make linux ===="
+          make linux -j${{ inputs.jobs }} 2>&1 | tail -300
 
       - name: 查找产物
         run: |
