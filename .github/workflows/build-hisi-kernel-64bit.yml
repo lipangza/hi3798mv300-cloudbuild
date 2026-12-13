@@ -1,0 +1,167 @@
+# Hi3798MV300 + RTL8822BS —— 64 位（aarch64）内核编译
+#
+# 依据：这份公开 SDK 并不是"没有 64 位支持"，而是缺一份 arm64 的 mv300 配置：
+#   1) drivers/hisilicon/soc/cputable.c 里已有 _HI3798MV300 / _HI3798MV300_H；
+#   2) arch/arm64/boot/dts/hisilicon/hi3798mv200.dts 里已有 98mv300 的 OPP 频率表；
+#   3) 32 位 hi3798mv300_defconfig 用的就是 CONFIG_ARCH_HI3798MV2X=y（mv200 家族）。
+# 所以 64 位 = mv200 的 arm64 配置 + 把 defconfig / dtb 名字换成 mv300。
+name: hisi-kernel-64bit-8822bs
+
+on:
+  workflow_dispatch:
+    inputs:
+      jobs:
+        description: 并行编译数
+        default: '4'
+        required: false
+
+permissions:
+  contents: write
+
+env:
+  BUILD_ROOT: /mnt/build
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 350
+    steps:
+      - name: 环境信息
+        run: |
+          uname -a
+          df -h /
+          nproc
+          free -m
+
+      - name: 清理 runner 占位大户
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+                      /opt/hostedtoolcache/CodeQL /usr/local/share/boost || true
+          df -h /
+
+      - name: 准备编译目录（优先用 /mnt）
+        run: |
+          sudo mkdir -p $BUILD_ROOT
+          sudo chown -R $USER:$USER $BUILD_ROOT
+          df -h $BUILD_ROOT
+
+      - name: 安装编译依赖
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq bc bison flex libssl-dev libelf-dev \
+            u-boot-tools device-tree-compiler zip unzip rsync libncurses-dev
+
+      - name: 拉取海思 SDK（depth=1，约 1.1G）
+        run: |
+          cd $BUILD_ROOT
+          git clone --depth 1 https://github.com/martixjohn/HiSTBLinuxV100R005C00SPC050 sdk
+          du -sh sdk
+
+      - name: 选板型 cfg（mv3dmw / hi3798mv300）
+        run: |
+          cd $BUILD_ROOT/sdk
+          cp configs/hi3798mv300/hi3798mv3dmw_hi3798mv300_cfg.mak cfg.mak
+          grep -E 'CFG_HI_(32BIT|64BIT|CPU_ARCH|ARM_TOOLCHAINS_NAME|CHIP_TYPE|KERNEL_CFG)' cfg.mak || true
+
+      - name: 切成 64 位 aarch64
+        run: |
+          set -e
+          cd $BUILD_ROOT/sdk
+          sed -i 's/^CFG_HI_32BIT_SYSTEM=y/CFG_HI_32BIT_SYSTEM=n/' cfg.mak
+          sed -i 's/^# CFG_HI_64BIT_SYSTEM is not set/CFG_HI_64BIT_SYSTEM=y/' cfg.mak
+          grep -q '^CFG_HI_64BIT_SYSTEM=y' cfg.mak || echo 'CFG_HI_64BIT_SYSTEM=y' >> cfg.mak
+          sed -i 's/^CFG_HI_CPU_ARCH=.*/CFG_HI_CPU_ARCH=arm64/' cfg.mak
+          sed -i 's/^CFG_HI_ARM_TOOLCHAINS_NAME=.*/CFG_HI_ARM_TOOLCHAINS_NAME=aarch64-histbv100-linux/' cfg.mak
+          grep -E 'CFG_HI_(32BIT|64BIT|CPU_ARCH|ARM_TOOLCHAINS_NAME|KERNEL_CFG)' cfg.mak
+
+      - name: 打开 8822BS
+        run: |
+          set -e
+          cd $BUILD_ROOT/sdk
+          sed -i 's/^# CFG_HI_WIFI_SUPPORT is not set/CFG_HI_WIFI_SUPPORT=y/' cfg.mak
+          grep -q '^CFG_HI_WIFI_SUPPORT=y' cfg.mak || echo 'CFG_HI_WIFI_SUPPORT=y' >> cfg.mak
+          sed -i 's/^CFG_HI_WIFI_DEVICE_.*=y/# &/' cfg.mak || true
+          grep -q '^CFG_HI_WIFI_DEVICE_RTL8822BS=y' cfg.mak || echo 'CFG_HI_WIFI_DEVICE_RTL8822BS=y' >> cfg.mak
+          grep -E 'WIFI' cfg.mak || true
+
+      - name: 造 mv300 的 arm64 defconfig + dts（核心步骤）
+        run: |
+          set -e
+          cd $BUILD_ROOT/sdk/source/kernel/linux-4.4.y
+          # 1) defconfig：以 mv200 家族为基准
+          cp arch/arm64/configs/hi3798mv200_defconfig arch/arm64/configs/hi3798mv300_defconfig
+          grep -q '^CONFIG_ARCH_HI3798MV2X=y' arch/arm64/configs/hi3798mv300_defconfig \
+            || sed -i 's/^# CONFIG_ARCH_HI3798MV2X is not set/CONFIG_ARCH_HI3798MV2X=y/' arch/arm64/configs/hi3798mv300_defconfig
+          # 2) 让内核把 hi3798mv300.dtb 拼到 Image 后面
+          sed -i 's|^CONFIG_BUILD_ARM64_APPENDED_DTB_IMAGE_NAMES=.*|CONFIG_BUILD_ARM64_APPENDED_DTB_IMAGE_NAMES="hisilicon/hi3798mv300"|' \
+            arch/arm64/configs/hi3798mv300_defconfig
+          # 3) dts：arm64 版 hi3798mv200.dts 已带 98mv300 频率表，直接派生
+          cp arch/arm64/boot/dts/hisilicon/hi3798mv200.dts arch/arm64/boot/dts/hisilicon/hi3798mv300.dts
+          sed -i 's/model = "Hi3798Mv200";/model = "Hi3798Mv300";/' arch/arm64/boot/dts/hisilicon/hi3798mv300.dts
+          # 4) Makefile 补规则（DTB_NAMES 优先，补上更保险）
+          grep -q 'hi3798mv300.dtb' arch/arm64/boot/dts/hisilicon/Makefile || \
+            sed -i 's|^dtb-$(CONFIG_ARCH_HI3798MV2X) += hi3798mv200.dtb$|dtb-$(CONFIG_ARCH_HI3798MV2X) += hi3798mv200.dtb hi3798mv300.dtb|' \
+              arch/arm64/boot/dts/hisilicon/Makefile
+          echo "---- 检查 ----"
+          grep -n 'ARCH_HI3798MV2X\|APPENDED_DTB' arch/arm64/configs/hi3798mv300_defconfig
+          grep -n 'hi3798mv300' arch/arm64/boot/dts/hisilicon/Makefile
+          sed -n '1,25p' arch/arm64/boot/dts/hisilicon/hi3798mv300.dts
+
+      - name: 打开驱动 AP / 并发 开关
+        run: |
+          set -e
+          cd $BUILD_ROOT/sdk
+          D=$(find source/component/wifi/drv/sdio_rtl8822bs -name Makefile | sed -n '2p')
+          [ -n "$D" ] || D=$(find source/component/wifi/drv/sdio_rtl8822bs -name Makefile | tail -1)
+          echo "驱动 Makefile: $D"
+          for k in CONFIG_AP_MODE CONFIG_CONCURRENT_MODE CONFIG_P2P; do
+            if grep -q "^$k" "$D"; then sed -i "s/^$k.*/$k = y/" "$D"; else echo "$k = y" >> "$D"; fi
+          done
+          grep -E '^CONFIG_(AP_MODE|CONCURRENT_MODE|P2P)' "$D" || true
+
+      - name: 编译内核（make linux）
+        run: |
+          set -o pipefail
+          cd $BUILD_ROOT/sdk
+          source env.sh
+          echo "==== 开始 make linux ===="
+          make linux -j${{ inputs.jobs || 4 }} 2>&1 | tail -400
+
+      - name: 查找产物
+        run: |
+          cd $BUILD_ROOT/sdk
+          echo "==== arm64 boot ===="
+          ls -lh source/kernel/linux-4.4.y/arch/arm64/boot/ 2>/dev/null | head -30
+          find . \( -name 'Image' -o -name 'Image.gz' -o -name 'uImage' \) 2>/dev/null | head
+          echo "==== out ===="
+          find out -maxdepth 3 2>/dev/null | head -20
+
+      - name: 收集产物
+        run: |
+          set -e
+          mkdir -p $BUILD_ROOT/art
+          cd $BUILD_ROOT/sdk
+          K=$(find . -path '*/arch/arm64/boot/*' -name 'uImage' | head -1)
+          [ -n "$K" ] || K=$(find . -name 'Image' -path '*arm64*' | head -1)
+          [ -n "$K" ] || { echo "::error::没找到内核镜像"; exit 1; }
+          echo "内核镜像: $K"
+          cp "$K" $BUILD_ROOT/art/hi_kernel.bin
+          find . \( -name 'rtl8822bs.ko' -o -name 'cfg80211.ko' \) | while read f; do cp "$f" $BUILD_ROOT/art/; done || true
+          cd $BUILD_ROOT/art && ls -lh && sha256sum * > sha256sum.txt
+
+      - name: 上传 artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: hisi-kernel-64bit-8822bs-${{ github.run_number }}
+          path: ${{ env.BUILD_ROOT }}/art/*
+
+      - name: 发布 Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: kernel64-${{ github.run_number }}
+          name: Hi3798MV300 64 位内核 + 8822BS
+          body: |
+            产物：`hi_kernel.bin`（写 p6）+ 无线 .ko
+            配置：hi3798mv3dmw / aarch64 64 位 / RTL8822BS SDIO / AP+STA 并发
+          files: ${{ env.BUILD_ROOT }}/art/*
+          overwrite_files: true
