@@ -87,16 +87,15 @@ jobs:
           cp configs/hi3798mv300/hi3798mv3dmw_hi3798mv300_cfg.mak cfg.mak
           grep -E 'CFG_HI_(32BIT|64BIT|CPU_ARCH|ARM_TOOLCHAINS_NAME|CHIP_TYPE)|WIFI' cfg.mak || true
 
-      - name: 改成 64 位 + 打开 8822BS
+      - name: 打开 8822BS（保持板型默认 32 位 ARM）
         run: |
           set -e
           cd $BUILD_ROOT/sdk
-          sed -i 's/^CFG_HI_32BIT_SYSTEM=y/CFG_HI_32BIT_SYSTEM=n/' cfg.mak
-          sed -i 's/^# CFG_HI_64BIT_SYSTEM is not set/CFG_HI_64BIT_SYSTEM=y/' cfg.mak
-          sed -i 's/^CFG_HI_64BIT_SYSTEM=.*/CFG_HI_64BIT_SYSTEM=y/' cfg.mak
-          grep -q '^CFG_HI_64BIT_SYSTEM=y' cfg.mak || echo 'CFG_HI_64BIT_SYSTEM=y' >> cfg.mak
-          sed -i 's/^CFG_HI_CPU_ARCH=.*/CFG_HI_CPU_ARCH=arm64/' cfg.mak
-          sed -i 's/^CFG_HI_ARM_TOOLCHAINS_NAME=.*/CFG_HI_ARM_TOOLCHAINS_NAME=aarch64-histbv100-linux/' cfg.mak
+          # 重要：这份公开 SDK 的 mv300 只有 32 位（arch/arm），
+          # arch/arm64/configs 里没有 hi3798mv300_defconfig，所以不能切 64 位。
+          # 板型 cfg 默认 CFG_HI_32BIT_SYSTEM=y / CFG_HI_CPU_ARCH=arm，保持原样。
+          sed -i 's/^CFG_HI_64BIT_SYSTEM=y/CFG_HI_64BIT_SYSTEM=n/' cfg.mak || true
+          sed -i 's/^CFG_HI_CPU_ARCH=.*/CFG_HI_CPU_ARCH=arm/' cfg.mak
 
           sed -i 's/^# CFG_HI_WIFI_SUPPORT is not set/CFG_HI_WIFI_SUPPORT=y/' cfg.mak
           grep -q '^CFG_HI_WIFI_SUPPORT=y' cfg.mak || echo 'CFG_HI_WIFI_SUPPORT=y' >> cfg.mak
