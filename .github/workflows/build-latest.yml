@@ -7,7 +7,7 @@
 #
 # 产物：out/immortalwrt-armsr-armv7-rootfs-ext4.img.gz
 ###########################################################
-name: openwrt-latest-64
+name: openwrt-latest-32
 permissions:
   contents: write
 
@@ -24,7 +24,7 @@ on:
           - 'openwrt-24.10'
           - 'master'
       rootfs_mb:
-        description: 'rootfs 镜像大小（MB，p9 有 6.7G，默认 1500 足够）'
+        description: 'rootfs 镜像大小（MB，默认 256 适合 USB 强刷，p9 实际刷写时由强刷工具处理）'
         required: false
         default: '256'
 
