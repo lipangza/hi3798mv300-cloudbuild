@@ -98,13 +98,12 @@ jobs:
           # 3) dts：arm64 版 hi3798mv200.dts 已带 98mv300 频率表，直接派生
           cp arch/arm64/boot/dts/hisilicon/hi3798mv200.dts arch/arm64/boot/dts/hisilicon/hi3798mv300.dts
           sed -i 's/model = "Hi3798Mv200";/model = "Hi3798Mv300";/' arch/arm64/boot/dts/hisilicon/hi3798mv300.dts
-          # 4) Makefile 补规则（DTB_NAMES 优先，补上更保险）
-          grep -q 'hi3798mv300.dtb' arch/arm64/boot/dts/hisilicon/Makefile || \
-            sed -i 's|^dtb-$(CONFIG_ARCH_HI3798MV2X) += hi3798mv200.dtb$|dtb-$(CONFIG_ARCH_HI3798MV2X) += hi3798mv200.dtb hi3798mv300.dtb|' \
-              arch/arm64/boot/dts/hisilicon/Makefile
+          # 4) Makefile 补规则（DTB_NAMES 优先，这里只是保险，直接追加即可）
+          M=arch/arm64/boot/dts/hisilicon/Makefile
+          grep -q 'hi3798mv300.dtb' $M || echo 'dtb-y += hi3798mv300.dtb' >> $M
           echo "---- 检查 ----"
           grep -n 'ARCH_HI3798MV2X\|APPENDED_DTB' arch/arm64/configs/hi3798mv300_defconfig
-          grep -n 'hi3798mv300' arch/arm64/boot/dts/hisilicon/Makefile
+          grep -n 'hi3798mv300' $M
           sed -n '1,25p' arch/arm64/boot/dts/hisilicon/hi3798mv300.dts
 
       - name: 打开驱动 AP / 并发 开关
