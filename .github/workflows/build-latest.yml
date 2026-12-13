@@ -26,7 +26,7 @@ on:
       rootfs_mb:
         description: 'rootfs 镜像大小（MB，p9 有 6.7G，默认 1500 足够）'
         required: false
-        default: '1500'
+        default: '256'
 
 jobs:
   build:
@@ -116,7 +116,7 @@ jobs:
           CONFIG_TARGET_ROOTFS_EXT4FS=y
           CONFIG_TARGET_IMAGES_GZIP=y
           CONFIG_TARGET_KERNEL_PARTSIZE=16
-          CONFIG_TARGET_ROOTFS_PARTSIZE=1500
+          CONFIG_TARGET_ROOTFS_PARTSIZE=256
           EOF
           sed -i 's/^          //' .config
           grep -E '^CONFIG_PACKAGE_' ../cfg/config/wifi-packages-24.10.conf >> .config
