@@ -112,11 +112,21 @@ jobs:
 
       - name: 编译内核（make linux）
         run: |
-          set -o pipefail
           cd $BUILD_ROOT/sdk
           source env.sh
           echo "==== 开始 make linux ===="
-          make linux -j${{ inputs.jobs || 4 }} 2>&1 | tail -400
+          # 说明：内核编完后 SDK 会顺带编 ATF（arm-trusted-firmware），
+          # 但 ATF 里没有 hi3798mv300 这个 PLAT（只有 mv200/cv200/3796mv200），
+          # 会报 Invalid platform。我们只刷 p6 的 kernel（uImage，靠 bootm 启动），
+          # 不用 fip/ATF，所以这一步失败直接忽略。
+          set +e
+          make linux -j${{ inputs.jobs || 4 }} 2>&1 | tail -300
+          echo "make linux 退出码: $?"
+          set -e
+          U=$BUILD_ROOT/sdk/source/kernel/linux-4.4.y/arch/arm64/boot/uImage
+          if [ ! -f "$U" ]; then echo "::error::uImage 没生成，内核真挂了"; exit 1; fi
+          ls -lh "$U"
+          echo "uImage 已生成，ATF 报错可忽略"
 
       - name: 查找产物
         run: |
