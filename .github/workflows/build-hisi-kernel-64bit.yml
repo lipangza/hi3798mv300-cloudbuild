@@ -84,27 +84,19 @@ jobs:
           grep -q '^CFG_HI_WIFI_DEVICE_RTL8822BS=y' cfg.mak || echo 'CFG_HI_WIFI_DEVICE_RTL8822BS=y' >> cfg.mak
           grep -E 'WIFI' cfg.mak || true
 
-      - name: 造 mv300 的 arm64 defconfig + dts（核心步骤）
+      - name: 造 mv300 的 arm64 defconfig（核心步骤）
         run: |
           set -e
           cd $BUILD_ROOT/sdk/source/kernel/linux-4.4.y
-          # 1) defconfig：以 mv200 家族为基准
+          # 只需要一份 defconfig：板型 cfg 里写死了 CFG_HI_KERNEL_CFG=hi3798mv300_defconfig，
+          # 造出来就不会再报 "Can't find default configuration"。
+          # dtb 直接用现成的 hi3798mv200.dtb —— 它里面已经带 98mv300 的 OPP 频率表，
+          # 芯片型号由 cputable.c 运行时按 ID 寄存器识别，不靠 dts 名字。
           cp arch/arm64/configs/hi3798mv200_defconfig arch/arm64/configs/hi3798mv300_defconfig
           grep -q '^CONFIG_ARCH_HI3798MV2X=y' arch/arm64/configs/hi3798mv300_defconfig \
             || sed -i 's/^# CONFIG_ARCH_HI3798MV2X is not set/CONFIG_ARCH_HI3798MV2X=y/' arch/arm64/configs/hi3798mv300_defconfig
-          # 2) 让内核把 hi3798mv300.dtb 拼到 Image 后面
-          sed -i 's|^CONFIG_BUILD_ARM64_APPENDED_DTB_IMAGE_NAMES=.*|CONFIG_BUILD_ARM64_APPENDED_DTB_IMAGE_NAMES="hisilicon/hi3798mv300"|' \
-            arch/arm64/configs/hi3798mv300_defconfig
-          # 3) dts：arm64 版 hi3798mv200.dts 已带 98mv300 频率表，直接派生
-          cp arch/arm64/boot/dts/hisilicon/hi3798mv200.dts arch/arm64/boot/dts/hisilicon/hi3798mv300.dts
-          sed -i 's/model = "Hi3798Mv200";/model = "Hi3798Mv300";/' arch/arm64/boot/dts/hisilicon/hi3798mv300.dts
-          # 4) Makefile 补规则（DTB_NAMES 优先，这里只是保险，直接追加即可）
-          M=arch/arm64/boot/dts/hisilicon/Makefile
-          grep -q 'hi3798mv300.dtb' $M || echo 'dtb-y += hi3798mv300.dtb' >> $M
           echo "---- 检查 ----"
           grep -n 'ARCH_HI3798MV2X\|APPENDED_DTB' arch/arm64/configs/hi3798mv300_defconfig
-          grep -n 'hi3798mv300' $M
-          sed -n '1,25p' arch/arm64/boot/dts/hisilicon/hi3798mv300.dts
 
       - name: 打开驱动 AP / 并发 开关
         run: |
